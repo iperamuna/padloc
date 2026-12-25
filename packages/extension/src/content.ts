@@ -230,9 +230,10 @@ class ExtensionContent {
         window.addEventListener("scroll", () => this._repositionDropdown(), true);
         window.addEventListener("resize", () => this._repositionDropdown(), true);
 
-        // Auto password capture listeners (native form submit + SPA submit clicks)
+        // Auto password capture listeners (native form submit + SPA submit clicks + 2-step email tracking)
         document.addEventListener("submit", (e) => this._onFormSubmit(e), true);
         document.addEventListener("click", (e) => this._onDocumentClick(e), true);
+        document.addEventListener("change", (e) => this._onInputChange(e), true);
 
         // Recover any pending credential capture from a pre-redirect login submit
         void this._checkPendingCapture();
@@ -289,11 +290,48 @@ class ExtensionContent {
     }
 
     private _isUsernameCandidate(el: HTMLInputElement): boolean {
-        if (!["text", "email", "tel"].includes(el.type)) return false;
+        if (el.type === "email") return true;
+        if (!["text", "tel"].includes(el.type)) return false;
         const ac = (el.autocomplete || "").toLowerCase();
         if (ac.includes("username") || ac.includes("email")) return true;
-        const hint = `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
-        return /(user|email|login|account|identifier|phone)/.test(hint);
+        const labelText = el.labels
+            ? Array.from(el.labels)
+                  .map((l) => l.textContent || "")
+                  .join(" ")
+            : "";
+        const hint = `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""} ${labelText}`.toLowerCase();
+        return /(user|email|e-mail|login|account|identifier|phone)/.test(hint);
+    }
+
+    private _rememberIdentifier(value: string) {
+        const trimmed = value.trim();
+        if (!trimmed) return;
+        try {
+            sessionStorage.setItem("__padloc_last_identifier", JSON.stringify({ value: trimmed, ts: Date.now() }));
+        } catch {
+            // Ignore restricted storage
+        }
+    }
+
+    private _getRememberedIdentifier(): string {
+        try {
+            const raw = sessionStorage.getItem("__padloc_last_identifier");
+            if (!raw) return "";
+            const parsed = JSON.parse(raw) as { value?: string; ts?: number };
+            if (parsed.value && parsed.ts && Date.now() - parsed.ts < 5 * 60 * 1000) {
+                return parsed.value;
+            }
+        } catch {
+            // Ignore
+        }
+        return "";
+    }
+
+    private _onInputChange(e: Event) {
+        const target = e.target;
+        if (target instanceof HTMLInputElement && this._isUsernameCandidate(target) && target.value.trim()) {
+            this._rememberIdentifier(target.value);
+        }
     }
 
     private _findFormInputs(anchor: HTMLElement): { username: HTMLInputElement | null; password: HTMLInputElement | null } {
@@ -559,10 +597,13 @@ class ExtensionContent {
 
     private async _attemptCapture(anchor: HTMLElement) {
         const { username, password } = this._findFormInputs(anchor);
+        if (username && username.value.trim()) {
+            this._rememberIdentifier(username.value);
+        }
         if (!password || !password.value) {
             return;
         }
-        const userVal = (username?.value || "").trim();
+        const userVal = (username?.value || "").trim() || this._getRememberedIdentifier();
         const passVal = password.value;
         const captureKey = `${location.origin}|${userVal}|${passVal.length}`;
         if (captureKey === this._lastCapturedKey) {

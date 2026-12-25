@@ -261,6 +261,20 @@ class ExtensionBackground {
         await this._update();
     }
 
+    private _extractIdentifier(item: VaultItem): string {
+        const direct = item.fields.find(
+            (f) => (f.type === FieldType.Email || f.type === FieldType.Username) && f.value
+        );
+        if (direct?.value) return direct.value;
+        const byName = item.fields.find(
+            (f) =>
+                f.type === FieldType.Text &&
+                f.value &&
+                /(email|e-mail|user|login|account)/i.test(f.name || "")
+        );
+        return byName?.value || "";
+    }
+
     private _extractFieldValue(item: VaultItem, types: FieldType[]): string {
         const field = item.fields.find((f) => types.includes(f.type) && f.value);
         return field?.value || "";
@@ -302,7 +316,7 @@ class ExtensionBackground {
                 const items = matches.map(({ item }) => ({
                     id: item.id,
                     name: item.name || originInfo.hostname,
-                    username: this._extractFieldValue(item, [FieldType.Username, FieldType.Email]),
+                    username: this._extractIdentifier(item),
                 }));
                 return { loggedIn: true, locked: false, count: items.length, items } as AutofillSuggestionsResponse;
             }
@@ -315,7 +329,7 @@ class ExtensionBackground {
                 if (!match) {
                     return null;
                 }
-                const username = this._extractFieldValue(match.item, [FieldType.Username, FieldType.Email]);
+                const username = this._extractIdentifier(match.item);
                 const password = this._extractFieldValue(match.item, [FieldType.Password]);
                 return { username, password } as AutofillCredentialsResponse;
             }
@@ -331,7 +345,7 @@ class ExtensionBackground {
                 const matches = this.app.getItemsForUrl(tabUrl);
                 // If an existing login already has the exact same username & password, skip prompting.
                 for (const { item } of matches) {
-                    const existingUser = this._extractFieldValue(item, [FieldType.Username, FieldType.Email]);
+                    const existingUser = this._extractIdentifier(item);
                     const existingPass = this._extractFieldValue(item, [FieldType.Password]);
                     if (existingPass === password && (!username || existingUser.toLowerCase() === username.toLowerCase())) {
                         this._pendingCaptures.delete(tabId);
@@ -341,16 +355,14 @@ class ExtensionBackground {
                 // Check if we should offer an update to an existing matching account.
                 const existingMatch =
                     matches.find(({ item }) => {
-                        const existingUser = this._extractFieldValue(item, [FieldType.Username, FieldType.Email]);
+                        const existingUser = this._extractIdentifier(item);
                         return username && existingUser.toLowerCase() === username.toLowerCase();
                     }) || (matches.length === 1 && !username ? matches[0] : undefined);
 
                 const prompt: PendingCapturePrompt = existingMatch
                     ? {
                           action: "update",
-                          username:
-                              username ||
-                              this._extractFieldValue(existingMatch.item, [FieldType.Username, FieldType.Email]),
+                          username: username || this._extractIdentifier(existingMatch.item),
                           password,
                           name: existingMatch.item.name || originInfo.hostname,
                           origin: originInfo.origin,
