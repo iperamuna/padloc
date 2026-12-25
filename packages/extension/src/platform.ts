@@ -1,7 +1,7 @@
 import { PublicKeyAuthClient } from "@padloc/core/src/auth/public-key";
 import { StartRegisterAuthenticatorResponse, StartAuthRequestResponse } from "@padloc/core/src/api";
-import { StubBiometricKeyStore } from "@padloc/core/src/platform";
 import { SafariBiometricKeyStore } from "./safari-biometric";
+import { WebAuthnOfflineBiometricKeyStore } from "./offline-biometric";
 import browser from "webextension-polyfill";
 import { supportsExtensionBiometrics } from "./biometric";
 import { WebPlatform } from "@padloc/app/src/lib/platform";
@@ -12,24 +12,42 @@ import { ExtensionLocalStorage } from "./storage";
 export class ExtensionPlatform extends WebPlatform {
     storage = new ExtensionLocalStorage();
 
+    private _offlineWebAuthnKeyStore = new WebAuthnOfflineBiometricKeyStore();
     biometricKeyStore =
         process.env.PL_EXTENSION_BROWSER === "safari"
             ? new SafariBiometricKeyStore(browser)
-            : new StubBiometricKeyStore();
+            : this._offlineWebAuthnKeyStore;
     private _publicKeyAuthClient = new PublicKeyAuthClient(this.biometricKeyStore);
     readonly platformAuthType =
         process.env.PL_EXTENSION_BROWSER === "safari" ? AuthType.PublicKey : AuthType.WebAuthnPlatform;
 
     protected async _prepareRegisterAuthenticator(res: StartRegisterAuthenticatorResponse) {
-        return process.env.PL_EXTENSION_BROWSER === "safari" && res.type === AuthType.PublicKey
-            ? this._publicKeyAuthClient.prepareRegistration(res.data)
-            : super._prepareRegisterAuthenticator(res);
+        if (process.env.PL_EXTENSION_BROWSER === "safari" && res.type === AuthType.PublicKey) {
+            return this._publicKeyAuthClient.prepareRegistration(res.data);
+        }
+        const prepared = await super._prepareRegisterAuthenticator(res);
+        if (res.type === AuthType.WebAuthnPlatform) {
+            const rpId = res.data?.rp?.id;
+            const credentialId = prepared?.id || prepared?.rawId;
+            if (typeof rpId === "string" && typeof credentialId === "string") {
+                await this._offlineWebAuthnKeyStore.saveMeta({ rpId, credentialId }).catch(() => {});
+            }
+        }
+        return prepared;
     }
 
     protected async _prepareCompleteAuthRequest(res: StartAuthRequestResponse) {
-        return process.env.PL_EXTENSION_BROWSER === "safari" && res.type === AuthType.PublicKey
-            ? this._publicKeyAuthClient.prepareAuthentication(res.data)
-            : super._prepareCompleteAuthRequest(res);
+        if (process.env.PL_EXTENSION_BROWSER === "safari" && res.type === AuthType.PublicKey) {
+            return this._publicKeyAuthClient.prepareAuthentication(res.data);
+        }
+        if (res.type === AuthType.WebAuthnPlatform) {
+            const rpId = res.data?.rpId;
+            const credentialId = res.data?.allowCredentials?.[0]?.id;
+            if (typeof rpId === "string" && typeof credentialId === "string") {
+                await this._offlineWebAuthnKeyStore.saveMeta({ rpId, credentialId }).catch(() => {});
+            }
+        }
+        return super._prepareCompleteAuthRequest(res);
     }
 
     private _firefoxVersion = "";
