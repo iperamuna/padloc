@@ -223,8 +223,13 @@ class ExtensionContent {
             isMessage(msg) ? this._handleMessage(msg) : undefined
         );
 
-        // Autofill listeners
-        document.addEventListener("focusin", (e) => this._onFocusIn(e), true);
+        // Autofill listeners (focusin + click handles v-focus / autofocus inputs already focused on load)
+        document.addEventListener("focusin", (e) => this._onFieldActivate(e.target), true);
+        document.addEventListener("click", (e) => {
+            if (e.target instanceof HTMLInputElement) {
+                void this._onFieldActivate(e.target);
+            }
+        }, true);
         document.addEventListener("keydown", (e) => this._onKeyDown(e), true);
         document.addEventListener("mousedown", (e) => this._onMouseDown(e), true);
         window.addEventListener("scroll", () => this._repositionDropdown(), true);
@@ -234,6 +239,12 @@ class ExtensionContent {
         document.addEventListener("submit", (e) => this._onFormSubmit(e), true);
         document.addEventListener("click", (e) => this._onDocumentClick(e), true);
         document.addEventListener("change", (e) => this._onInputChange(e), true);
+
+        // If the page auto-focused a login field (e.g. Vue v-focus / autofocus) before init(), show dropdown
+        const active = this._getActiveInput();
+        if (active && this._isLoginField(active)) {
+            void this._onFieldActivate(active);
+        }
 
         // Recover any pending credential capture from a pre-redirect login submit
         void this._checkPendingCapture();
@@ -286,7 +297,10 @@ class ExtensionContent {
     }
 
     private _isPasswordInput(el: HTMLInputElement): boolean {
-        return el.type === "password";
+        if (el.type === "password") return true;
+        const ac = (el.autocomplete || "").toLowerCase();
+        if (ac.includes("password")) return true;
+        return el.type === "text" && /^(password|pass|passwd)$/i.test(el.name || el.id || "");
     }
 
     private _isUsernameCandidate(el: HTMLInputElement): boolean {
@@ -399,9 +413,11 @@ class ExtensionContent {
         return true;
     }
 
-    private async _onFocusIn(e: FocusEvent) {
-        const target = e.target;
+    private async _onFieldActivate(target: EventTarget | null) {
         if (!(target instanceof HTMLInputElement) || !this._isElementFillable(target) || !this._isLoginField(target)) {
+            return;
+        }
+        if (this._dropdownEl && this._activeField === target) {
             return;
         }
 

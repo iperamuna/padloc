@@ -292,6 +292,36 @@ class ExtensionBackground {
         }
     }
 
+    private _getMatchingItems(tabUrl: string, hostname: string) {
+        const direct = this.app.getItemsForUrl(tabUrl);
+        if (direct.length > 0) {
+            return direct;
+        }
+        // Fallback: match items where a URL or text field contains the exact hostname
+        // (e.g. saved without https:// or imported as a text field).
+        const lowerHost = hostname.toLowerCase();
+        const found: { item: VaultItem; vault: unknown }[] = [];
+        for (const vault of this.app.vaults) {
+            for (const item of vault.items) {
+                const hasHost = item.fields.some((f) => {
+                    if (!f.value || (f.type !== FieldType.Url && f.type !== FieldType.Text)) return false;
+                    const val = f.value.trim().toLowerCase();
+                    if (val === lowerHost) return true;
+                    try {
+                        const withScheme = val.includes("://") ? val : `https://${val}`;
+                        return new URL(withScheme).hostname.toLowerCase() === lowerHost;
+                    } catch {
+                        return false;
+                    }
+                });
+                if (hasHost) {
+                    found.push({ item, vault });
+                }
+            }
+        }
+        return found;
+    }
+
     private async _handleContentMessage(
         msg: ContentMessage,
         tabId: number,
@@ -312,7 +342,7 @@ class ExtensionBackground {
                 if (this.app.state.locked) {
                     return { loggedIn: true, locked: true, count, items: [] } as AutofillSuggestionsResponse;
                 }
-                const matches = this.app.getItemsForUrl(tabUrl);
+                const matches = this._getMatchingItems(tabUrl, originInfo.hostname);
                 const items = matches.map(({ item }) => ({
                     id: item.id,
                     name: item.name || originInfo.hostname,
@@ -325,7 +355,9 @@ class ExtensionBackground {
                     return null;
                 }
                 // Verify the requested item actually matches the sender tab's URL.
-                const match = this.app.getItemsForUrl(tabUrl).find(({ item }) => item.id === msg.itemId);
+                const match = this._getMatchingItems(tabUrl, originInfo.hostname).find(
+                    ({ item }) => item.id === msg.itemId
+                );
                 if (!match) {
                     return null;
                 }
@@ -342,7 +374,7 @@ class ExtensionBackground {
                 if (!password) {
                     return null;
                 }
-                const matches = this.app.getItemsForUrl(tabUrl);
+                const matches = this._getMatchingItems(tabUrl, originInfo.hostname);
                 // If an existing login already has the exact same username & password, skip prompting.
                 for (const { item } of matches) {
                     const existingUser = this._extractIdentifier(item);
