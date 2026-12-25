@@ -10,7 +10,22 @@ function createApp() {
             .then(({ initializeLifecycle }) => initializeLifecycle())
             .catch((error) => console.error("Unable to initialize mobile lifecycle", error));
     }
-    if (process.env.NODE_ENV === "production" && !isMobile) {
+    if (process.env.PL_PLATFORM === "macos") {
+        (window as any).__padlocAutoLock = async () => {
+            try {
+                const { app, router } = await import("@padloc/app/src/globals");
+                const { Dialog } = await import("@padloc/app/src/elements/dialog");
+                if (app.account && !app.state.locked) {
+                    Dialog.closeAll();
+                    await app.lock();
+                    router.go("unlock");
+                }
+            } catch (error) {
+                console.warn("Unable to auto-lock on hide", error);
+            }
+        };
+    }
+    if (process.env.NODE_ENV === "production" && !isMobile && process.env.PL_PLATFORM !== "macos") {
         checkForUpdates().catch((error) => console.warn("Unable to check for updates", error));
     }
 }

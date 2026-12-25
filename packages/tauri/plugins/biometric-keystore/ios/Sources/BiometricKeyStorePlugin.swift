@@ -103,7 +103,9 @@ final class BiometricKeyStorePlugin: Plugin {
                   let secret = Data(base64Encoded: encoded), secret.count == 32 else { throw self.invalid() }
             let context = self.context()
             defer { context.invalidate() }
-            try self.authenticate(context, reason: "Enable Biometric Unlock")
+            if !args.id.hasPrefix("offline_") {
+                try self.authenticate(context, reason: "Enable Biometric Unlock")
+            }
             var error: Unmanaged<CFError>?
             guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                                                                .biometryCurrentSet, &error) else {

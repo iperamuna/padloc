@@ -1109,6 +1109,11 @@ export class App {
         container.authenticatorId = authenticatorId;
         container.keyStoreId = keyStoreEntry.id;
 
+        try {
+            const { getPlatform } = await import("./platform");
+            await getPlatform().biometricKeyStore.storeKey(`offline_${container.keyStoreId}`, key);
+        } catch {}
+
         this.setState({ rememberedMasterKey: container });
         await this.save();
     }
@@ -1134,9 +1139,25 @@ export class App {
         const { data: key } = await this.api.getKeyStoreEntry(
             new GetKeyStoreEntryParams({ id: this.state.rememberedMasterKey?.keyStoreId, authToken })
         );
+        try {
+            const { getPlatform } = await import("./platform");
+            await getPlatform().biometricKeyStore.storeKey(`offline_${encryptedMasterKey.keyStoreId}`, key);
+        } catch {}
         await encryptedMasterKey.unlock(key);
         const masterKey = await encryptedMasterKey.getData();
         await this.unlockWithMasterKey(masterKey);
+    }
+
+    async unlockWithOfflineBiometrics() {
+        if (!this.state.rememberedMasterKey) {
+            throw new Err(ErrorCode.NOT_FOUND, "No remembered master key available!");
+        }
+        const encryptedMasterKey = this.state.rememberedMasterKey;
+        const { getPlatform } = await import("./platform");
+        const key = await getPlatform().biometricKeyStore.getKey(`offline_${encryptedMasterKey.keyStoreId}`);
+        await encryptedMasterKey.unlock(key);
+        const masterKey = await encryptedMasterKey.getData();
+        await this.unlockWithMasterKey(masterKey, false);
     }
 
     async unlockWithMasterKey(key: Uint8Array, synchronize = true) {

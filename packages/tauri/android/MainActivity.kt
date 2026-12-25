@@ -1,4 +1,4 @@
-package app.padloc
+package io.siyalude.vault
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration

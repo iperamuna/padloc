@@ -290,13 +290,28 @@ export class Unlock extends StartForm {
             const rememberedMasterKey = app.state.rememberedMasterKey;
             if (rememberedMasterKey) {
                 try {
-                    const { token } = await authenticate({
-                        purpose: AuthPurpose.AccessKeyStore,
-                        type: getPlatformAuthType()!,
-                        authenticatorId: rememberedMasterKey.authenticatorId,
-                    });
-                    await app.unlockWithRememberedMasterKey(token);
+                    if (!navigator.onLine) {
+                        await app.unlockWithOfflineBiometrics();
+                    } else {
+                        const { token } = await authenticate({
+                            purpose: AuthPurpose.AccessKeyStore,
+                            type: getPlatformAuthType()!,
+                            authenticatorId: rememberedMasterKey.authenticatorId,
+                        });
+                        await app.unlockWithRememberedMasterKey(token);
+                    }
                 } catch (e) {
+                    if (e?.code === ErrorCode.FAILED_CONNECTION) {
+                        try {
+                            await app.unlockWithOfflineBiometrics();
+                            this._bioauthButton.success();
+                            this.done();
+                            this.go("");
+                            return;
+                        } catch (offlineErr) {
+                            e = offlineErr;
+                        }
+                    }
                     this._bioauthButton.fail();
                     if (e.code === ErrorCode.NOT_FOUND) {
                         this.dispatchEvent(

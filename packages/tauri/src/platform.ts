@@ -12,6 +12,7 @@ import { shareFile } from "./files";
 
 const targetPlatform = process.env.PL_PLATFORM || "";
 export const isMobile = ["ios", "android"].includes(targetPlatform);
+export const useNativeBiometrics = ["ios", "android", "macos"].includes(targetPlatform);
 
 export class TauriPlatform extends WebPlatform implements Platform {
     saveFile(name: string, type: string, contents: Uint8Array): Promise<void> {
@@ -48,21 +49,21 @@ export class TauriPlatform extends WebPlatform implements Platform {
         return this._clipboard.get();
     }
 
-    biometricKeyStore = isMobile ? new NativeBiometricKeyStore() : new StubBiometricKeyStore();
+    biometricKeyStore = useNativeBiometrics ? new NativeBiometricKeyStore() : new StubBiometricKeyStore();
     legacyBiometricAuthenticatorId?: string;
     private _publicKeyAuthClient = new PublicKeyAuthClient(this.biometricKeyStore);
-    readonly platformAuthType = isMobile ? AuthType.PublicKey : AuthType.WebAuthnPlatform;
+    readonly platformAuthType = useNativeBiometrics ? AuthType.PublicKey : AuthType.WebAuthnPlatform;
 
     get supportedAuthTypes() {
-        return isMobile ? [AuthType.Email, AuthType.Totp, AuthType.PublicKey] : super.supportedAuthTypes;
+        return useNativeBiometrics ? [AuthType.Email, AuthType.Totp, AuthType.PublicKey] : super.supportedAuthTypes;
     }
 
     supportsPlatformAuthenticator() {
-        return isMobile ? this.biometricKeyStore.isSupported() : super.supportsPlatformAuthenticator();
+        return useNativeBiometrics ? this.biometricKeyStore.isSupported() : super.supportsPlatformAuthenticator();
     }
 
     protected async _prepareRegisterAuthenticator(res: StartRegisterAuthenticatorResponse) {
-        return isMobile && res.type === AuthType.PublicKey
+        return useNativeBiometrics && res.type === AuthType.PublicKey
             ? this._publicKeyAuthClient.prepareRegistration(res.data)
             : super._prepareRegisterAuthenticator(res);
     }
@@ -78,7 +79,7 @@ export class TauriPlatform extends WebPlatform implements Platform {
         ) {
             throw new Err(ErrorCode.NOT_FOUND);
         }
-        return isMobile && res.type === AuthType.PublicKey
+        return useNativeBiometrics && res.type === AuthType.PublicKey
             ? this._publicKeyAuthClient.prepareAuthentication(res.data)
             : super._prepareCompleteAuthRequest(res);
     }
