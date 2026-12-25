@@ -1112,6 +1112,9 @@ export class App {
         try {
             const { getPlatform } = await import("./platform");
             await getPlatform().biometricKeyStore.storeKey(`offline_${container.keyStoreId}`, key);
+            try {
+                localStorage.setItem(`padloc_offline_bio_${container.keyStoreId}`, "1");
+            } catch {}
         } catch {}
 
         this.setState({ rememberedMasterKey: container });
@@ -1126,6 +1129,9 @@ export class App {
             await this.api.deleteKeyStoreEntry(this.state.rememberedMasterKey.keyStoreId);
             await this.api.deleteAuthenticator(this.state.rememberedMasterKey.authenticatorId);
         } catch (e) {}
+        try {
+            localStorage.removeItem(`padloc_offline_bio_${this.state.rememberedMasterKey.keyStoreId}`);
+        } catch {}
         this.setState({ rememberedMasterKey: null });
         await this.save();
     }
@@ -1140,8 +1146,17 @@ export class App {
             new GetKeyStoreEntryParams({ id: this.state.rememberedMasterKey?.keyStoreId, authToken })
         );
         try {
-            const { getPlatform } = await import("./platform");
-            await getPlatform().biometricKeyStore.storeKey(`offline_${encryptedMasterKey.keyStoreId}`, key);
+            let alreadyCached = false;
+            try {
+                alreadyCached = localStorage.getItem(`padloc_offline_bio_${encryptedMasterKey.keyStoreId}`) === "1";
+            } catch {}
+            if (!alreadyCached) {
+                const { getPlatform } = await import("./platform");
+                await getPlatform().biometricKeyStore.storeKey(`offline_${encryptedMasterKey.keyStoreId}`, key);
+                try {
+                    localStorage.setItem(`padloc_offline_bio_${encryptedMasterKey.keyStoreId}`, "1");
+                } catch {}
+            }
         } catch {}
         await encryptedMasterKey.unlock(key);
         const masterKey = await encryptedMasterKey.getData();
