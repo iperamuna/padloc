@@ -34,6 +34,14 @@
         "default_popup": "popup.html",
         "default_icon": "icon.png"
     },
+    "content_scripts": [
+        {
+            "matches": ["https://*/*", "http://*/*"],
+            "js": ["content.js"],
+            "run_at": "document_idle",
+            "all_frames": false
+        }
+    ],
     "web_accessible_resources": [
         {
             "resources": ["Nunito-400.woff2", "Nunito-600.woff2"],

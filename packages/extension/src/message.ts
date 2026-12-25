@@ -1,6 +1,15 @@
 import browser from "webextension-polyfill";
 
+export type ContentMessage =
+    | { type: "getAutofillSuggestions" }
+    | { type: "getAutofillCredentials"; itemId: string }
+    | { type: "captureCredentials"; username: string; password: string; name?: string }
+    | { type: "getPendingCapture" }
+    | { type: "dismissPendingCapture" }
+    | { type: "saveCapturedCredentials"; username: string; password: string; name: string; itemId?: string };
+
 export type Message =
+    | ContentMessage
     | { type: "loggedIn" }
     | { type: "loggedOut" }
     | { type: "locked" }
@@ -19,7 +28,42 @@ export type Message =
     | { type: "hasActiveInput" }
     | { type: "state-changed" };
 
+export function isContentMessage(value: unknown): value is ContentMessage {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const msg = value as Record<string, unknown>;
+    switch (msg.type) {
+        case "getAutofillSuggestions":
+        case "getPendingCapture":
+        case "dismissPendingCapture":
+            return true;
+        case "getAutofillCredentials":
+            return typeof msg.itemId === "string" && msg.itemId.length > 0;
+        case "captureCredentials":
+            return (
+                typeof msg.username === "string" &&
+                typeof msg.password === "string" &&
+                msg.password.length > 0 &&
+                (msg.name === undefined || typeof msg.name === "string")
+            );
+        case "saveCapturedCredentials":
+            return (
+                typeof msg.username === "string" &&
+                typeof msg.password === "string" &&
+                msg.password.length > 0 &&
+                typeof msg.name === "string" &&
+                (msg.itemId === undefined || typeof msg.itemId === "string")
+            );
+        default:
+            return false;
+    }
+}
+
 export function isMessage(value: unknown): value is Message {
+    if (isContentMessage(value)) {
+        return true;
+    }
     if (!value || typeof value !== "object") {
         return false;
     }
@@ -58,6 +102,34 @@ export function isMessage(value: unknown): value is Message {
                 "state-changed",
             ].includes(msg.type as string);
     }
+}
+
+export interface AutofillSuggestion {
+    id: string;
+    name: string;
+    username: string;
+}
+
+export interface AutofillSuggestionsResponse {
+    loggedIn: boolean;
+    locked: boolean;
+    count: number;
+    items: AutofillSuggestion[];
+}
+
+export interface AutofillCredentialsResponse {
+    username: string;
+    password: string;
+}
+
+export interface PendingCapturePrompt {
+    action: "save" | "update";
+    username: string;
+    password: string;
+    name: string;
+    origin: string;
+    itemId?: string;
+    itemName?: string;
 }
 
 export interface UnlockResponse {
