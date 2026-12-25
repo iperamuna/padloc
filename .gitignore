@@ -57,3 +57,7 @@ packages/extension/safari
 /packages/server/geoip/
 
 enterprise/packages/*/node_modules
+
+# Local built APKs
+SiyaludeVault-arm64.apk
+*.apk
